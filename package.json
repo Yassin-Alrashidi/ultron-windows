@@ -1,0 +1,39 @@
+{
+  "name": "ultron-desktop",
+  "version": "1.0.0",
+  "description": "ULTRON — 4K Holographic 3D Desktop HUD for Windows (Electron + Three.js)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win portable"
+  },
+  "author": "ULTRON",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.ultron.desktop",
+    "productName": "ULTRON",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "ULTRON-Windows-x64.exe"
+    }
+  }
+}
