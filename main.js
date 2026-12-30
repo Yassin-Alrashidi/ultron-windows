@@ -28,7 +28,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 680,
-    backgroundColor: "#02060c",
+    backgroundColor: "#0e0e0e",
     frame: false,
     titleBarStyle: "hidden",
     title: "ULTRON",

@@ -3,563 +3,470 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ULTRON — 4K Holographic HUD</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <title>ULTRON</title>
   <style>
     :root {
-      --bg: #02060c;
-      --panel: rgba(6, 17, 29, 0.78);
-      --panel-strong: rgba(4, 12, 22, 0.92);
-      --primary: #38bdf8;
-      --accent: #ef4444;
-      --text: #e0f2fe;
-      --muted: #8ea4be;
-      --border: rgba(56, 189, 248, 0.28);
-      --online: #34d399;
-      --offline: #f87171;
+      --bg: #0e0e0e;
+      --sidebar: #131313;
+      --elevated: #1b1b1b;
+      --hairline: #242424;
+      --hairline-strong: #343434;
+      --text: #f2f0ec;
+      --muted: #8a8780;
+      --subtle: #5a5752;
+      --accent: #c8f135; /* acid lime */
+      --accent-ink: #0e0e0e;
+      --danger: #ef6b5b;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: 100%; height: 100%;
       overflow: hidden;
-      background: radial-gradient(circle at 50% 45%, #06182c 0%, #02060c 68%, #010308 100%);
+      background: var(--bg);
       color: var(--text);
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      user-select: none;
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
-    .mono { font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace; }
+    .mono { font-variant-numeric: tabular-nums; }
 
-    /* Full-bleed 3D WebGL Canvas */
-    #glCanvas {
-      position: fixed;
-      inset: 0;
-      width: 100vw;
-      height: 100vh;
-      z-index: 0;
-      cursor: grab;
-    }
-    #glCanvas:active { cursor: grabbing; }
+    .app { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
 
-    /* Subtle scanlines & fine holographic grid */
-    .hud-overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 1;
-      pointer-events: none;
-      background:
-        repeating-linear-gradient(
-          to bottom,
-          rgba(255,255,255,0.014) 0px,
-          rgba(255,255,255,0.014) 1px,
-          transparent 1px,
-          transparent 4px
-        ),
-        linear-gradient(rgba(56,189,248,0.028) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(56,189,248,0.028) 1px, transparent 1px);
-      background-size: auto, 56px 56px, 56px 56px;
-    }
-
-    /* Frameless Stark Titlebar */
+    /* Minimal Frameless Titlebar */
     .titlebar {
-      position: fixed;
-      top: 0; left: 0; right: 0;
       height: 44px;
-      z-index: 40;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 12px 0 16px;
-      background: linear-gradient(to bottom, rgba(2, 6, 12, 0.92), rgba(2, 6, 12, 0.45));
-      border-bottom: 1px solid rgba(56, 189, 248, 0.18);
-      -webkit-app-region: drag;
-    }
-    .titlebar button, .titlebar .no-drag { -webkit-app-region: no-drag; }
-    .brand {
-      display: flex; align-items: center; gap: 10px;
-      letter-spacing: 0.22em; font-weight: 700; font-size: 14px;
-    }
-    .status-dot {
-      width: 8px; height: 8px; border-radius: 50%;
-      background: var(--offline);
-      box-shadow: 0 0 10px currentColor;
-    }
-    .status-dot.online { background: var(--online); color: var(--online); }
-    .status-dot.sleep { background: #f59e0b; color: #f59e0b; }
-
-    .sys-strip {
-      display: flex; align-items: center; gap: 16px;
-      font-size: 11px; color: var(--muted); letter-spacing: 0.08em;
-    }
-    .sys-strip b { color: var(--primary); font-weight: 600; }
-
-    .win-controls { display: flex; align-items: center; gap: 4px; }
-    .win-btn {
-      width: 30px; height: 26px;
-      border: 1px solid transparent;
-      border-radius: 4px;
-      background: transparent;
-      color: var(--muted);
-      font-size: 12px;
-      cursor: pointer;
-      transition: 0.15s;
-    }
-    .win-btn:hover { background: rgba(56,189,248,0.16); color: var(--text); border-color: var(--border); }
-    .win-btn.close:hover { background: rgba(239,68,68,0.32); color: #fff; border-color: rgba(239,68,68,0.7); }
-    .win-btn.active { color: var(--primary); border-color: var(--primary); background: rgba(56,189,248,0.14); }
-
-    /* Stark Panel with angled corner brackets */
-    .panel {
-      position: relative;
-      background: var(--panel);
-      backdrop-filter: blur(12px);
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 12px;
-      pointer-events: auto;
-    }
-    .panel::before, .panel::after {
-      content: ""; position: absolute; width: 12px; height: 12px;
-      border: 2px solid var(--primary); pointer-events: none;
-    }
-    .panel::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; }
-    .panel::after { bottom: -1px; right: -1px; border-left: 0; border-top: 0; }
-
-    .panel-title {
-      font-size: 10px; font-weight: 700; letter-spacing: 0.16em;
-      color: var(--primary); text-transform: uppercase;
-      margin-bottom: 8px;
       display: flex; align-items: center; justify-content: space-between;
+      padding: 0 10px 0 18px;
+      border-bottom: 1px solid var(--hairline);
+      background: var(--bg);
+      -webkit-app-region: drag;
+      flex-shrink: 0;
     }
-
-    /* 3-Column HUD Shell */
-    .shell {
-      position: fixed;
-      inset: 52px 14px 14px 14px;
-      z-index: 10;
-      display: grid;
-      grid-template-columns: 290px 1fr 310px;
-      gap: 14px;
-      pointer-events: none;
-    }
-    .col {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      min-height: 0;
-      overflow-y: auto;
-      padding-right: 2px;
-    }
-    .col::-webkit-scrollbar { width: 4px; }
-    .col::-webkit-scrollbar-thumb { background: rgba(56,189,248,0.3); border-radius: 4px; }
-
-    /* Center Stage */
-    .center {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      min-height: 0;
-      pointer-events: none;
-    }
-    .core-label {
-      text-align: center;
-      margin-top: 6px;
-      font-size: 11px;
-      letter-spacing: 0.24em;
-      color: var(--primary);
-      text-shadow: 0 0 14px rgba(56,189,248,0.45);
-    }
-
-    .chat-dock {
-      pointer-events: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      max-height: 46vh;
-    }
-    #vizCanvas {
-      width: 100%;
-      height: 36px;
-      display: block;
-    }
-    .messages {
-      max-height: 220px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      padding-right: 4px;
-    }
-    .messages::-webkit-scrollbar { width: 4px; }
-    .messages::-webkit-scrollbar-thumb { background: rgba(56,189,248,0.32); border-radius: 4px; }
-    .msg {
-      padding: 8px 10px;
-      border-radius: 4px;
-      font-size: 12.5px;
-      line-height: 1.5;
-      border: 1px solid rgba(56,189,248,0.28);
-      background: rgba(3, 10, 18, 0.78);
-      user-select: text;
-    }
-    .msg.user { border-color: rgba(56,189,248,0.5); background: rgba(56,189,248,0.1); }
-    .msg.err { border-color: rgba(239,68,68,0.6); background: rgba(239,68,68,0.14); }
-    .msg-head {
-      display: flex; justify-content: space-between;
-      font-size: 9px; letter-spacing: 0.12em; color: var(--muted);
-      margin-bottom: 3px;
-    }
-    .msg-head b { color: var(--primary); }
-    .msg.ai .msg-head b { color: var(--accent); }
-    .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-    .chip {
-      font-size: 9px; padding: 2px 6px; border-radius: 3px;
-      color: var(--primary); border: 1px solid rgba(56,189,248,0.4);
-      background: rgba(56,189,248,0.09);
-    }
-
-    .quick-row { display: flex; gap: 6px; }
-    .input-row { display: flex; gap: 6px; }
-    input[type="text"], input[type="password"], input[type="number"] {
-      width: 100%;
-      padding: 8px 10px;
-      border-radius: 4px;
-      border: 1px solid var(--border);
-      background: rgba(2, 8, 15, 0.9);
-      color: var(--text);
-      font-size: 12px;
-      outline: none;
-    }
-    input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(56,189,248,0.18); }
-
-    .btn {
-      padding: 7px 11px;
-      border-radius: 4px;
-      border: 1px solid var(--border);
-      background: rgba(56,189,248,0.12);
-      color: var(--primary);
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.12em;
-      cursor: pointer;
+    .titlebar button, .no-drag { -webkit-app-region: no-drag; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 13px; letter-spacing: 0.18em; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
+    .dot.online { background: var(--accent); box-shadow: 0 0 8px rgba(200,241,53,0.45); }
+    .dot.sleep { background: #8a7348; }
+    .meta-strip { display: flex; gap: 18px; font-size: 11px; color: var(--muted); letter-spacing: 0.04em; }
+    .meta-strip b { color: var(--text); font-weight: 500; }
+    .win-btns { display: flex; gap: 2px; }
+    .win-btn {
+      width: 30px; height: 26px; border: 0; border-radius: 5px;
+      background: transparent; color: var(--muted); cursor: pointer; font-size: 12px;
       transition: 0.15s;
-      white-space: nowrap;
     }
-    .btn:hover { background: rgba(56,189,248,0.24); border-color: var(--primary); }
-    .btn.accent { color: var(--accent); border-color: rgba(239,68,68,0.48); background: rgba(239,68,68,0.12); }
-    .btn.active { background: var(--primary); color: #02060c; border-color: var(--primary); }
+    .win-btn:hover { background: var(--elevated); color: var(--text); }
+    .win-btn.close:hover { background: rgba(239,107,91,0.25); color: #fff; }
+    .win-btn.active { color: var(--accent); }
+
+    /* Open Editorial Grid */
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 248px 1fr;
+      min-height: 0;
+    }
+
+    /* Borderless Flat Sidebar — whitespace + razor hairlines */
+    .sidebar {
+      background: var(--sidebar);
+      border-right: 1px solid var(--hairline);
+      padding: 18px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+    .sidebar::-webkit-scrollbar { width: 3px; }
+    .sidebar::-webkit-scrollbar-thumb { background: var(--hairline-strong); }
+
+    .mode-tabs {
+      display: flex; gap: 14px;
+      border-bottom: 1px solid var(--hairline);
+      padding-bottom: 10px;
+    }
+    .mode-tabs button {
+      background: transparent; border: 0; color: var(--subtle);
+      font-size: 11px; font-weight: 600; letter-spacing: 0.12em;
+      cursor: pointer; padding-bottom: 4px; position: relative;
+      transition: 0.15s;
+    }
+    .mode-tabs button:hover { color: var(--text); }
+    .mode-tabs button.active { color: var(--text); }
+    .mode-tabs button.active::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: -11px;
+      height: 2px; background: var(--accent);
+    }
+
+    .section-label {
+      font-size: 10px; font-weight: 600; letter-spacing: 0.14em;
+      color: var(--subtle); text-transform: uppercase;
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 6px;
+    }
+    .section-val { font-size: 14px; color: var(--text); font-weight: 400; }
+    .big-num { font-size: 30px; font-weight: 300; letter-spacing: -0.02em; color: var(--text); line-height: 1.1; }
+    .big-num.running { color: var(--accent); }
+
+    .link-btn {
+      background: transparent; border: 0; color: var(--muted);
+      font-size: 11px; cursor: pointer; padding: 0; transition: 0.15s;
+    }
+    .link-btn:hover { color: var(--accent); }
+    .link-btn.accent { color: var(--accent); }
+    .link-btn.danger:hover { color: var(--danger); }
+
+    .prayer-row { display: flex; justify-content: space-between; font-size: 12px; padding: 3px 0; color: var(--muted); }
+    .prayer-row span:last-child { color: var(--text); }
+    .mem-list { max-height: 110px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+    .mem-item { font-size: 11.5px; color: var(--muted); border-left: 2px solid var(--hairline-strong); padding-left: 8px; line-height: 1.4; }
+    .sidebar-foot { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--hairline); display: flex; justify-content: space-between; font-size: 11px; color: var(--subtle); }
+
+    .inline-input {
+      width: 100%; background: transparent; border: 0; border-bottom: 1px solid var(--hairline);
+      color: var(--text); font-size: 12px; padding: 5px 0; outline: none;
+    }
+    .inline-input:focus { border-bottom-color: var(--accent); }
+
+    /* Main Canvas */
+    .main { display: flex; flex-direction: column; min-height: 0; position: relative; }
+    .main.drag-over::after {
+      content: "Drop image to attach";
+      position: absolute; inset: 18px;
+      border: 1.5px dashed var(--accent);
+      border-radius: 12px;
+      background: rgba(14, 14, 14, 0.88);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px; color: var(--accent); z-index: 20; pointer-events: none;
+    }
+
+    .messages {
+      flex: 1; overflow-y: auto;
+      padding: 36px max(32px, 12vw);
+      display: flex; flex-direction: column; gap: 26px;
+    }
+    .messages::-webkit-scrollbar { width: 5px; }
+    .messages::-webkit-scrollbar-thumb { background: var(--hairline); }
+
+    .welcome {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px;
+    }
+    .welcome h1 { font-size: 32px; font-weight: 500; letter-spacing: 0.16em; }
+    .welcome-sub { font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .quick-links { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 26px; }
+    .q-btn {
+      padding: 7px 14px; border-radius: 999px; font-size: 12.5px;
+      border: 1px solid var(--hairline-strong); background: transparent; color: var(--muted);
+      cursor: pointer; transition: 0.15s;
+    }
+    .q-btn:hover { border-color: var(--accent); color: var(--text); }
+
+    .msg { display: flex; flex-direction: column; max-width: 680px; }
+    .msg.user { align-self: flex-end; align-items: flex-end; }
+    .msg.ai { align-self: flex-start; align-items: flex-start; }
+    .bubble {
+      font-size: 15px; line-height: 1.7; white-space: pre-wrap; user-select: text;
+    }
+    .msg.user .bubble {
+      background: var(--elevated);
+      border-radius: 14px;
+      padding: 10px 15px;
+    }
+    .msg.ai .bubble { background: transparent; color: var(--text); }
+    .msg.err .bubble { color: var(--danger); }
+    .bubble img { max-width: 300px; max-height: 220px; border-radius: 10px; margin-bottom: 8px; display: block; object-fit: cover; }
+
+    .sources { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+    .src-link {
+      font-size: 11px; color: var(--muted);
+      border-bottom: 1px solid var(--hairline-strong); padding-bottom: 1px;
+    }
+    .src-link::before { content: "• "; color: var(--accent); }
+    .meta { font-size: 11px; color: var(--subtle); margin-top: 6px; }
+
+    /* Quiet Flat Bottom Composer */
+    .composer-wrap {
+      padding: 12px max(32px, 12vw) 22px;
+      background: var(--bg);
+    }
+    .preview-chip {
+      display: inline-flex; align-items: center; gap: 10px;
+      background: var(--elevated); border: 1px solid var(--hairline-strong);
+      border-radius: 10px; padding: 5px 10px 5px 5px; margin-bottom: 8px; font-size: 12px; color: var(--muted);
+    }
+    .preview-chip img { width: 42px; height: 42px; object-fit: cover; border-radius: 6px; }
+
+    .composer {
+      display: flex; align-items: center; gap: 6px;
+      background: var(--sidebar);
+      border: 1px solid var(--hairline-strong);
+      border-radius: 12px;
+      padding: 6px 8px;
+      transition: border-color 0.15s;
+    }
+    .composer:focus-within { border-color: var(--accent); }
+    .icon-btn {
+      width: 34px; height: 34px; border-radius: 8px; border: 0;
+      background: transparent; color: var(--muted); cursor: pointer;
+      display: flex; align-items: center; justify-content: center; font-size: 16px;
+      transition: 0.15s; flex-shrink: 0;
+    }
+    .icon-btn:hover { color: var(--text); background: var(--elevated); }
+    .icon-btn.send {
+      background: var(--accent); color: var(--accent-ink);
+      border-radius: 50%; font-weight: 700; width: 32px; height: 32px;
+    }
+    .icon-btn.live { background: var(--accent); color: var(--accent-ink); border-radius: 50%; }
+    .composer input {
+      flex: 1; background: transparent; border: 0; outline: 0;
+      color: var(--text); font-size: 14.5px; padding: 6px;
+    }
+    .composer input::placeholder { color: var(--subtle); }
+
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .btn {
+      padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 500;
+      border: 1px solid var(--hairline-strong); background: var(--elevated); color: var(--text);
+      cursor: pointer; transition: 0.15s;
+    }
+    .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+    .btn.danger { color: var(--danger); border-color: rgba(239,107,91,0.4); background: transparent; }
     .btn.full { width: 100%; }
-    .mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 
-    .big-time { font-size: 26px; font-weight: 700; letter-spacing: 0.12em; color: var(--primary); }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .muted { color: var(--muted); font-size: 11px; }
-    .prayer-row { display: flex; justify-content: space-between; font-size: 11px; padding: 3px 0; border-bottom: 1px dashed rgba(56,189,248,0.12); }
-    .mem-list { max-height: 140px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
-    .mem-item { font-size: 11px; color: var(--muted); padding: 4px 6px; background: rgba(2,8,15,0.6); border-left: 2px solid var(--primary); }
-
-    /* Modal */
-    .modal-backdrop {
-      position: fixed; inset: 0; z-index: 60;
-      background: rgba(1, 4, 9, 0.78);
-      backdrop-filter: blur(6px);
+    /* Modals */
+    .backdrop {
+      position: fixed; inset: 0; z-index: 50;
+      background: rgba(8, 8, 8, 0.78); backdrop-filter: blur(6px);
       display: none; align-items: center; justify-content: center;
     }
-    .modal-backdrop.open { display: flex; }
-    .modal { width: 420px; max-width: 92vw; }
-    .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
-    .field label { font-size: 10px; letter-spacing: 0.12em; color: var(--muted); }
-    .toggle-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; margin: 6px 0; }
-
-    /* Boot screen */
-    #boot {
-      position: fixed; inset: 0; z-index: 80;
-      background: #02060c;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      transition: opacity 0.45s ease;
+    .backdrop.open { display: flex; }
+    .modal {
+      width: 400px; max-width: 92vw;
+      background: var(--sidebar); border: 1px solid var(--hairline-strong);
+      border-radius: 12px; padding: 20px;
     }
-    #boot.hidden { opacity: 0; pointer-events: none; }
-    .boot-bar { width: 280px; height: 3px; background: rgba(56,189,248,0.2); margin: 18px 0 10px; overflow: hidden; }
-    .boot-fill { height: 100%; width: 10%; background: var(--primary); transition: width 0.25s ease; }
+    .modal h2 { font-size: 15px; font-weight: 600; margin-bottom: 14px; }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    .field label { font-size: 11px; color: var(--muted); letter-spacing: 0.04em; }
+    .field input {
+      width: 100%; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid var(--hairline-strong); background: var(--bg); color: var(--text);
+      font-size: 13px; outline: none;
+    }
+    .field input:focus { border-color: var(--accent); }
+    .toggle { display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin: 8px 0; color: var(--muted); }
 
-    /* Toast */
     #toast {
       position: fixed; top: 56px; left: 50%; transform: translateX(-50%);
-      z-index: 70; padding: 7px 14px; border-radius: 4px;
-      background: rgba(4, 14, 26, 0.94);
-      border: 1px solid var(--accent);
-      font-size: 11px; letter-spacing: 0.08em;
-      display: none;
+      background: var(--elevated); border: 1px solid var(--hairline-strong);
+      color: var(--text); padding: 7px 14px; border-radius: 999px;
+      font-size: 12px; z-index: 60; display: none;
     }
   </style>
 </head>
 <body>
-  <canvas id="glCanvas"></canvas>
-  <div class="hud-overlay"></div>
+  <div class="app">
+    <header class="titlebar">
+      <div class="brand">
+        <span id="statusDot" class="dot"></span>
+        <span>ULTRON</span>
+        <span id="statusText" style="font-weight:400;font-size:11px;letter-spacing:0.04em;color:var(--muted);">Connecting…</span>
+      </div>
+      <div class="meta-strip mono no-drag">
+        <span>CPU <b id="cpuPct">--%</b></span>
+        <span>RAM <b id="ramPct">--%</b></span>
+        <span id="clockText">--:--</span>
+      </div>
+      <div class="win-btns">
+        <button class="win-btn" id="btnSettings" title="Settings">⚙</button>
+        <button class="win-btn" id="btnPin" title="Always on top">📌</button>
+        <button class="win-btn" id="btnFull" title="Fullscreen">⛶</button>
+        <button class="win-btn" id="btnMin" title="Minimize">─</button>
+        <button class="win-btn" id="btnMax" title="Maximize">□</button>
+        <button class="win-btn close" id="btnClose" title="Close">✕</button>
+      </div>
+    </header>
 
-  <!-- Frameless Windows Titlebar -->
-  <header class="titlebar">
-    <div class="brand mono">
-      <span id="statusDot" class="status-dot"></span>
-      <span>ULTRON</span>
-      <span id="headerStatus" class="muted" style="font-size:10px;letter-spacing:0.12em;">CONNECTING...</span>
-    </div>
-    <div class="sys-strip mono no-drag">
-      <span>CPU <b id="cpuPct">--%</b></span>
-      <span>RAM <b id="ramPct">--%</b></span>
-      <span>PING <b id="pingMs">--ms</b></span>
-      <span id="clockText">--:--:--</span>
-    </div>
-    <div class="win-controls">
-      <button class="win-btn mono" id="btnSettings" title="Settings">⚙</button>
-      <button class="win-btn mono" id="btnPin" title="Pin Always on Top">📌</button>
-      <button class="win-btn mono" id="btnFull" title="Fullscreen">⛶</button>
-      <button class="win-btn mono" id="btnMin" title="Minimize">─</button>
-      <button class="win-btn mono" id="btnMax" title="Maximize">□</button>
-      <button class="win-btn close mono" id="btnClose" title="Close">✕</button>
-    </div>
-  </header>
+    <div class="workspace">
+      <aside class="sidebar">
+        <div class="mode-tabs">
+          <button data-mode="ultron">ULTRON</button>
+          <button data-mode="jarvis">JARVIS</button>
+          <button data-mode="sleep">SLEEP</button>
+        </div>
 
-  <!-- 3-Column Desktop HUD -->
-  <main class="shell">
-    <!-- Left Column: Desk Tools -->
-    <section class="col">
-      <div class="panel">
-        <div class="panel-title mono"><span>WEATHER TELEMETRY</span><button class="btn" id="btnRefreshWx" style="padding:2px 6px;">↻</button></div>
-        <div class="row">
-          <div class="big-time mono" id="wxTemp">--°C</div>
-          <div style="text-align:right;">
-            <div id="wxCity" class="mono" style="font-size:12px;">--</div>
-            <div id="wxHum" class="muted mono">Humidity --%</div>
+        <div>
+          <div class="section-label"><span>Second Brain</span><button class="link-btn accent" id="btnSyncBrain">Sync</button></div>
+          <div class="section-val mono"><span id="brainIndexed">--</span> files</div>
+        </div>
+
+        <div>
+          <div class="section-label"><span>Focus</span><div style="display:flex;gap:10px;"><button class="link-btn" id="btnPomoToggle">Start</button><button class="link-btn" id="btnPomoReset">Reset</button></div></div>
+          <div class="big-num mono" id="pomoTime">25:00</div>
+        </div>
+
+        <div>
+          <div class="section-label"><span id="wxCityLabel">Weather</span><button class="link-btn" id="btnRefreshWx">↻</button></div>
+          <div class="section-val mono" id="wxTemp">--°</div>
+          <div id="wxErr" style="font-size:11px;color:var(--danger);margin-top:2px;"></div>
+        </div>
+
+        <div>
+          <div class="section-label"><span>Prayer</span><button class="link-btn" id="btnRefreshPrayer">↻</button></div>
+          <div id="prayerList" style="font-size:12px;color:var(--subtle);">Add key in Settings</div>
+        </div>
+
+        <div>
+          <div class="section-label"><span>Quran Radio</span><span id="radioState" style="color:var(--subtle);">Idle</span></div>
+          <button class="link-btn accent" id="btnRadio" style="font-size:12.5px;">▶ Play live stream</button>
+        </div>
+
+        <div>
+          <div class="section-label"><span>Memory (<span id="memCount">0</span>)</span><button class="link-btn danger" id="btnClearMem">Clear</button></div>
+          <input class="inline-input" id="memInput" placeholder="Add fact & press Enter…" />
+          <div class="mem-list" id="memList"></div>
+        </div>
+
+        <div class="sidebar-foot">
+          <span>Ctrl+Shift+U</span>
+          <button class="link-btn" id="btnClearChat" style="display:none;">Clear chat</button>
+        </div>
+      </aside>
+
+      <main class="main" id="dropZone">
+        <div class="welcome" id="welcome">
+          <h1>ULTRON</h1>
+          <div class="welcome-sub" id="welcomeSub">Quiet workspace · ready when you are</div>
+          <div class="quick-links">
+            <button class="q-btn" id="pillPhoto">Attach photo</button>
+            <button class="q-btn" data-quick="Who am I?">Who am I?</button>
+            <button class="q-btn" data-quick="Give me a quick status summary.">Status</button>
+            <button class="q-btn" data-quick="What is the weather right now?">Weather</button>
           </div>
         </div>
-        <div id="wxErr" class="muted" style="color:#f87171;margin-top:4px;"></div>
-      </div>
 
-      <div class="panel">
-        <div class="panel-title mono"><span>FOCUS TIMER</span><span id="pomoLabel" class="muted">READY</span></div>
-        <div class="row">
-          <div class="big-time mono" id="pomoTime">25:00</div>
-          <div style="display:flex;gap:4px;">
-            <button class="btn mono" id="btnPomoToggle">START</button>
-            <button class="btn mono" id="btnPomoReset">RESET</button>
+        <div class="messages" id="messages" style="display:none;"></div>
+
+        <div class="composer-wrap">
+          <div id="previewChip" class="preview-chip" style="display:none;">
+            <img id="previewImg" alt="Attached photo" />
+            <span>Photo ready</span>
+            <button class="icon-btn" id="btnRemoveImg" style="width:22px;height:22px;font-size:12px;">✕</button>
+          </div>
+          <div class="composer">
+            <input type="file" id="fileInput" accept="image/*" hidden />
+            <button class="icon-btn" id="btnUpload" title="Upload image">🖼</button>
+            <button class="icon-btn" id="btnCam" title="Webcam photo">📷</button>
+            <button class="icon-btn" id="btnMic" title="Voice input">🎤</button>
+            <input id="chatInput" placeholder="Write or drop an image…" />
+            <button class="icon-btn send" id="btnSend" title="Send">↑</button>
+          </div>
+          <div class="row" style="margin-top:6px;padding:0 4px;">
+            <span id="voiceStatus" style="font-size:11px;color:var(--accent);"></span>
+            <button class="link-btn danger" id="btnStopVoice" style="display:none;">Stop audio</button>
           </div>
         </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-title mono"><span id="prayerTitle">PRAYER TIMES</span><button class="btn" id="btnRefreshPrayer" style="padding:2px 6px;">↻</button></div>
-        <div id="prayerList" class="muted mono">Connect API key in Settings to load.</div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-title mono"><span>QURAN RADIO</span><span id="radioState" class="muted">IDLE</span></div>
-        <button class="btn full mono" id="btnRadio">PLAY LIVE STREAM</button>
-      </div>
-    </section>
-
-    <!-- Center Stage: 3D Holographic Core + Neural Link -->
-    <section class="center">
-      <div class="core-label mono" id="coreStateLabel">STATE // STANDBY — DRAG TO ORBIT · CLICK TO SPEAK</div>
-      <div class="chat-dock">
-        <canvas id="vizCanvas"></canvas>
-        <div class="panel" id="chatPanel" style="display:none;">
-          <div class="panel-title mono">
-            <span>NEURAL LINK</span>
-            <button class="btn accent" id="btnClearChat" style="padding:2px 6px;">CLEAR</button>
-          </div>
-          <div class="messages" id="messages"></div>
-        </div>
-        <div class="quick-row">
-          <button class="btn mono" style="flex:1;" data-quick="Give me a concise status summary.">STATUS</button>
-          <button class="btn mono" style="flex:1;" data-quick="What is the current weather in my city?">WEATHER</button>
-          <button class="btn mono" style="flex:1;" data-quick="Summarize what you remember about me.">MEMORY</button>
-          <button class="btn accent mono" id="btnStopVoice" style="display:none;">STOP</button>
-        </div>
-        <div class="input-row">
-          <button class="btn mono" id="btnMic" style="min-width:64px;">MIC</button>
-          <input type="text" id="chatInput" class="mono" placeholder="Transmit command to ULTRON..." />
-          <button class="btn mono" id="btnSend" style="min-width:74px;">SEND</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- Right Column: AI Mode, Second Brain, Memory -->
-    <section class="col">
-      <div class="panel">
-        <div class="panel-title mono"><span>AI PERSONA MODE</span><span id="hotkeyHint" class="muted">Ctrl+Shift+U</span></div>
-        <div class="mode-grid">
-          <button class="btn mono" data-mode="ultron">ULTRON</button>
-          <button class="btn mono" data-mode="jarvis">JARVIS</button>
-          <button class="btn mono" data-mode="sleep">SLEEP</button>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-title mono"><span>SECOND BRAIN</span><button class="btn" id="btnRefreshBrain" style="padding:2px 6px;">↻</button></div>
-        <div class="mono" style="font-size:12px;display:flex;justify-content:space-between;margin-bottom:8px;">
-          <span>Indexed: <b id="brainIndexed" style="color:var(--primary);">--</b></span>
-          <span>Skipped: <b id="brainSkipped" style="color:var(--accent);">--</b></span>
-        </div>
-        <button class="btn full mono" id="btnSyncBrain">SYNC GITHUB VAULT</button>
-      </div>
-
-      <div class="panel" style="flex:1;display:flex;flex-direction:column;">
-        <div class="panel-title mono">
-          <span>KV MEMORY (<span id="memCount">0</span>)</span>
-          <button class="btn accent" id="btnClearMem" style="padding:2px 6px;">WIPE</button>
-        </div>
-        <div class="input-row" style="margin-bottom:6px;">
-          <input type="text" id="memInput" class="mono" placeholder="Save new fact..." />
-          <button class="btn mono" id="btnAddMem">ADD</button>
-        </div>
-        <div class="mem-list" id="memList"></div>
-      </div>
-    </section>
-  </main>
+      </main>
+    </div>
+  </div>
 
   <!-- Settings Modal -->
-  <div class="modal-backdrop" id="settingsModal">
-    <div class="panel modal">
-      <div class="panel-title mono"><span>SYSTEM CONFIGURATION</span><button class="btn" id="btnCloseSettings" style="padding:2px 6px;">✕</button></div>
-      <div class="field">
-        <label class="mono">WORKER BASE URL</label>
-        <input type="text" id="setUrl" class="mono" />
+  <div class="backdrop" id="settingsModal">
+    <div class="modal">
+      <div class="row" style="margin-bottom:14px;">
+        <h2 style="margin:0;">Settings</h2>
+        <button class="icon-btn" id="btnCloseSettings">✕</button>
       </div>
-      <div class="field">
-        <label class="mono">X-ULTRON-KEY (STORED LOCALLY)</label>
-        <input type="password" id="setKey" class="mono" placeholder="Enter your Cloudflare Worker secret key" />
+      <div class="field"><label>Worker URL</label><input id="setUrl" /></div>
+      <div class="field"><label>x-ultron-key (stored locally)</label><input type="password" id="setKey" /></div>
+      <div class="field"><label>City</label><input id="setCity" /></div>
+      <div class="toggle"><span>Voice replies (TTS)</span><input type="checkbox" id="setTts" /></div>
+      <div class="toggle"><span>Subtle sound cues</span><input type="checkbox" id="setSfx" /></div>
+      <button class="btn primary full" id="btnSaveSettings" style="margin-top:12px;">Save</button>
+    </div>
+  </div>
+
+  <!-- Webcam Modal -->
+  <div class="backdrop" id="camModal">
+    <div class="modal" style="width:480px;">
+      <div class="row" style="margin-bottom:10px;">
+        <h2 style="margin:0;">Capture Photo</h2>
+        <button class="icon-btn" id="btnCloseCam">✕</button>
       </div>
-      <div class="field">
-        <label class="mono">CITY (WEATHER & PRAYER)</label>
-        <input type="text" id="setCity" class="mono" placeholder="e.g. Suez" />
-      </div>
-      <div class="toggle-row mono"><span>Voice Reply (TTS)</span><input type="checkbox" id="setTts" /></div>
-      <div class="toggle-row mono"><span>HUD Sound Effects</span><input type="checkbox" id="setSfx" /></div>
-      <div class="toggle-row mono"><span>Power Save (15fps)</span><input type="checkbox" id="setPower" /></div>
-      <div style="display:flex;gap:8px;margin-top:12px;">
-        <button class="btn active full mono" id="btnSaveSettings">SAVE CONFIGURATION</button>
+      <video id="camVideo" autoplay playsinline style="width:100%;border-radius:8px;background:#000;"></video>
+      <div class="row" style="margin-top:12px;">
+        <button class="btn full" id="btnCancelCam">Cancel</button>
+        <button class="btn primary full" id="btnSnap">Capture</button>
       </div>
     </div>
   </div>
 
-  <!-- Confirm Modal (No native alert/confirm) -->
-  <div class="modal-backdrop" id="confirmModal">
-    <div class="panel modal" style="width:360px;">
-      <div class="panel-title mono"><span id="confirmTitle">CONFIRM ACTION</span></div>
-      <p id="confirmMsg" class="muted" style="margin-bottom:14px;line-height:1.5;"></p>
-      <div style="display:flex;gap:8px;">
-        <button class="btn full mono" id="btnConfirmCancel">CANCEL</button>
-        <button class="btn accent full mono" id="btnConfirmOk">CONFIRM</button>
+  <!-- Confirm Modal -->
+  <div class="backdrop" id="confirmModal">
+    <div class="modal" style="width:340px;">
+      <h2 id="confirmTitle">Confirm</h2>
+      <p id="confirmMsg" style="font-size:13px;color:var(--muted);margin-bottom:16px;line-height:1.5;"></p>
+      <div class="row">
+        <button class="btn full" id="btnConfirmCancel">Cancel</button>
+        <button class="btn danger full" id="btnConfirmOk">Confirm</button>
       </div>
     </div>
   </div>
 
-  <!-- Boot Sequence -->
-  <div id="boot">
-    <div class="mono" style="font-size:32px;letter-spacing:0.32em;font-weight:700;color:#38bdf8;">ULTRON</div>
-    <div class="mono muted" style="font-size:10px;letter-spacing:0.22em;margin-top:6px;">4K HOLOGRAPHIC DESKTOP CORE // v1.0</div>
-    <div class="boot-bar"><div class="boot-fill" id="bootFill"></div></div>
-    <div class="mono" id="bootText" style="font-size:11px;letter-spacing:0.14em;">INITIALIZING WEBGL ENGINE...</div>
-  </div>
-
-  <div id="toast" class="mono"></div>
+  <div id="toast"></div>
 
   <script>
     const DEFAULT_URL = "https://ultron-brain.yassin-alrashidi-1989.workers.dev";
     const QURAN_URL = "https://stream.radiojar.com/8s5u5tpdtwzuv";
     const desktop = window.ultronDesktop || null;
-
-    const storage = {
-      get(k, fallback) { try { const v = localStorage.getItem(k); return v !== null ? v : fallback; } catch { return fallback; } },
+    const $ = (id) => document.getElementById(id);
+    const store = {
+      get(k, f) { try { const v = localStorage.getItem(k); return v !== null ? v : f; } catch { return f; } },
       set(k, v) { try { localStorage.setItem(k, v); } catch {} }
     };
 
     const state = {
-      baseUrl: storage.get("ultron_base_url", DEFAULT_URL),
-      apiKey: storage.get("ultron_api_key", ""),
-      city: storage.get("ultron_city", "Suez"),
-      mode: storage.get("ultron_mode", "ultron"),
-      tts: storage.get("ultron_tts", "true") === "true",
-      sfx: storage.get("ultron_sfx", "true") === "true",
-      powerSave: storage.get("ultron_power", "false") === "true",
-      coreState: "STANDBY",
-      busy: false,
-      online: false,
-      listening: false,
-      speaking: false,
-      amplitude: 0,
-      micRequest: 0,
-      recognition: null,
-      audioCtx: null,
-      radioAudio: null,
-      pomoSec: 25 * 60,
-      pomoRunning: false,
-      pendingConfirm: null
+      baseUrl: store.get("ultron_base_url", DEFAULT_URL),
+      apiKey: store.get("ultron_api_key", ""),
+      city: store.get("ultron_city", "Suez"),
+      mode: store.get("ultron_mode", "ultron"),
+      tts: store.get("ultron_tts", "true") === "true",
+      sfx: store.get("ultron_sfx", "true") === "true",
+      online: false, busy: false, listening: false, speaking: false,
+      micReq: 0, rec: null, audioCtx: null, radio: null,
+      attachedDataUrl: null, camStream: null,
+      pomoSec: 25 * 60, pomoRun: false, pendingConfirm: null
     };
 
-    const $ = (id) => document.getElementById(id);
-
-    function showToast(msg) {
-      const t = $("toast");
-      t.textContent = msg;
-      t.style.display = "block";
-      clearTimeout(showToast._timer);
-      showToast._timer = setTimeout(() => { t.style.display = "none"; }, 3200);
+    function toast(msg) {
+      const el = $("toast"); el.textContent = msg; el.style.display = "block";
+      clearTimeout(toast._t); toast._t = setTimeout(() => el.style.display = "none", 3200);
     }
 
-    function playTone(freq = 640, dur = 0.06) {
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function applyMode() {
+      const accent = state.mode === "jarvis" ? "#f2c94c" : state.mode === "sleep" ? "#8a7348" : "#c8f135";
+      document.documentElement.style.setProperty("--accent", accent);
+      document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.mode));
+      const dot = $("statusDot");
+      dot.className = "dot " + (state.mode === "sleep" ? "sleep" : state.online ? "online" : "");
+      $("statusText").textContent = state.mode === "sleep" ? "Sleep" : state.online ? "Online" : "Offline";
+    }
+
+    function playCue(freq = 560) {
       if (!state.sfx) return;
       try {
         if (!state.audioCtx) state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (state.audioCtx.state === "suspended") state.audioCtx.resume();
-        const osc = state.audioCtx.createOscillator();
-        const gain = state.audioCtx.createGain();
-        osc.frequency.value = freq;
-        osc.type = "sine";
-        gain.gain.setValueAtTime(0.05, state.audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.0001, state.audioCtx.currentTime + dur);
-        osc.connect(gain); gain.connect(state.audioCtx.destination);
-        osc.start(); osc.stop(state.audioCtx.currentTime + dur);
+        const o = state.audioCtx.createOscillator(), g = state.audioCtx.createGain();
+        o.frequency.value = freq; g.gain.setValueAtTime(0.028, state.audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.0001, state.audioCtx.currentTime + 0.05);
+        o.connect(g); g.connect(state.audioCtx.destination); o.start(); o.stop(state.audioCtx.currentTime + 0.05);
       } catch {}
-    }
-
-    function applyModeColors() {
-      const root = document.documentElement.style;
-      if (state.mode === "jarvis") {
-        root.setProperty("--primary", "#22d3ee");
-        root.setProperty("--accent", "#fbbf24");
-      } else if (state.mode === "sleep") {
-        root.setProperty("--primary", "#f59e0b");
-        root.setProperty("--accent", "#92400e");
-      } else {
-        root.setProperty("--primary", "#38bdf8");
-        root.setProperty("--accent", "#ef4444");
-      }
-      document.querySelectorAll("[data-mode]").forEach((b) => {
-        b.classList.toggle("active", b.dataset.mode === state.mode);
-      });
-      updateCoreLabel();
-    }
-
-    function updateCoreLabel() {
-      const s = state.mode === "sleep" ? "OFFLINE // SLEEP"
-        : state.listening ? "LISTENING"
-        : state.busy ? "PROCESSING"
-        : state.speaking ? "SPEAKING"
-        : "STANDBY";
-      state.coreState = s;
-      $("coreStateLabel").textContent = `STATE // ${s} — DRAG TO ORBIT · CLICK TO SPEAK`;
-      $("btnStopVoice").style.display = (state.listening || state.speaking) ? "inline-block" : "none";
-      const dot = $("statusDot");
-      dot.className = "status-dot " + (state.mode === "sleep" ? "sleep" : state.online ? "online" : "");
-      $("headerStatus").textContent = state.mode === "sleep" ? "SLEEP // LOCAL" : state.online ? "ONLINE" : "OFFLINE";
-    }
-
-    function openConfirm(title, msg, onOk) {
-      $("confirmTitle").textContent = title;
-      $("confirmMsg").textContent = msg;
-      state.pendingConfirm = onOk;
-      $("confirmModal").classList.add("open");
     }
 
     async function apiFetch(path, opts = {}) {
@@ -573,494 +480,291 @@
     }
 
     async function checkHealth() {
-      try {
-        const t0 = performance.now();
-        await apiFetch("/");
-        const ms = Math.round(performance.now() - t0);
-        state.online = true;
-        $("pingMs").textContent = `${ms}ms`;
-      } catch {
-        state.online = false;
-        $("pingMs").textContent = "--ms";
-      }
-      updateCoreLabel();
+      try { await apiFetch("/"); state.online = true; } catch { state.online = false; }
+      applyMode();
     }
 
-    async function refreshBrain(live = false) {
+    async function refreshBrain() {
       if (!state.apiKey) return;
       try {
-        const data = await apiFetch(live ? "/brain?live=true" : "/brain");
-        $("brainIndexed").textContent = data.indexed_count ?? data.indexed_total ?? 0;
-        $("brainSkipped").textContent = data.skipped_count ?? 0;
+        const d = await apiFetch("/brain");
+        $("brainIndexed").textContent = d.indexed_count ?? d.indexed_total ?? 0;
       } catch {}
     }
 
     async function syncBrain() {
-      if (!state.apiKey) { showToast("Set x-ultron-key in Settings first."); return; }
-      const btn = $("btnSyncBrain");
-      btn.disabled = true; btn.textContent = "SYNCING...";
+      if (!state.apiKey) { toast("Add x-ultron-key in Settings first."); return; }
+      const b = $("btnSyncBrain"); b.textContent = "Syncing…";
       try {
-        let offset = 0, total = 0, done = false;
+        let off = 0, tot = 0, done = false;
         while (!done) {
-          const r = await apiFetch("/sync-brain", { method: "POST", body: JSON.stringify({ offset, limit: 30 }) });
-          total += r.synced || 0;
-          if (r.done || !r.next_offset || r.next_offset <= offset) done = true;
-          else offset = r.next_offset;
+          const r = await apiFetch("/sync-brain", { method: "POST", body: JSON.stringify({ offset: off, limit: 30 }) });
+          tot += r.synced || 0;
+          if (r.done || !r.next_offset || r.next_offset <= off) done = true; else off = r.next_offset;
         }
-        showToast(`Second Brain synced (${total} files updated).`);
-        refreshBrain();
-      } catch (e) {
-        showToast(`Sync failed: ${e.message}`);
-      } finally {
-        btn.disabled = false; btn.textContent = "SYNC GITHUB VAULT";
-      }
+        toast(`Synced ${tot} files.`); refreshBrain();
+      } catch (e) { toast(`Sync failed: ${e.message}`); }
+      finally { b.textContent = "Sync"; }
     }
 
     async function refreshMemory() {
       if (!state.apiKey) return;
       try {
-        const data = await apiFetch("/memory");
-        const facts = Array.isArray(data.facts) ? data.facts : [];
+        const d = await apiFetch("/memory");
+        const facts = Array.isArray(d.facts) ? d.facts : [];
         $("memCount").textContent = facts.length;
-        $("memList").innerHTML = facts.map((f) => `<div class="mem-item">${escapeHtml(f)}</div>`).join("") ||
-          `<div class="muted">No facts stored yet.</div>`;
+        $("memList").innerHTML = facts.slice(0, 6).map((f) => `<div class="mem-item">${escapeHtml(f)}</div>`).join("");
       } catch {}
     }
 
     async function refreshWeather() {
       $("wxErr").textContent = "";
       try {
-        const geo = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(state.city)}&count=1&language=en`).then((r) => r.json());
-        const hit = geo.results && geo.results[0];
+        const g = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(state.city)}&count=1&language=en`).then((r) => r.json());
+        const hit = g.results?.[0];
         if (!hit) throw new Error(`City not found: ${state.city}`);
-        const wx = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${hit.latitude}&longitude=${hit.longitude}&current=temperature_2m,relative_humidity_2m`).then((r) => r.json());
-        $("wxTemp").textContent = `${Math.round(wx.current.temperature_2m)}°C`;
-        $("wxCity").textContent = hit.name;
-        $("wxHum").textContent = `Humidity ${wx.current.relative_humidity_2m}%`;
-      } catch (e) {
-        $("wxTemp").textContent = "--°C";
-        $("wxCity").textContent = state.city;
-        $("wxHum").textContent = "Humidity --%";
-        $("wxErr").textContent = e.message;
-      }
+        const w = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${hit.latitude}&longitude=${hit.longitude}&current=temperature_2m`).then((r) => r.json());
+        $("wxCityLabel").textContent = hit.name;
+        $("wxTemp").textContent = `${Math.round(w.current.temperature_2m)}°`;
+      } catch (e) { $("wxTemp").textContent = "--°"; $("wxErr").textContent = e.message; }
     }
 
     async function refreshPrayer() {
       if (!state.apiKey) return;
       try {
-        const data = await apiFetch(`/prayer?city=${encodeURIComponent(state.city)}`);
-        $("prayerTitle").textContent = `PRAYER (${state.city.toUpperCase()})`;
-        const keys = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"];
-        $("prayerList").innerHTML = keys.map((k) =>
-          `<div class="prayer-row"><span>${k}</span><span>${escapeHtml((data.timings && data.timings[k]) || "--")}</span></div>`
+        const d = await apiFetch(`/prayer?city=${encodeURIComponent(state.city)}`);
+        $("prayerList").innerHTML = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"].map((k) =>
+          `<div class="prayer-row"><span>${k}</span><span class="mono">${escapeHtml(d.timings?.[k] || "--")}</span></div>`
         ).join("");
       } catch {}
     }
 
-    function escapeHtml(s) {
-      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+    function attachImageFile(file) {
+      if (!file || !file.type.startsWith("image/")) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 1024;
+          const scale = Math.max(img.width, img.height) / maxDim;
+          const c = document.createElement("canvas");
+          c.width = scale > 1 ? Math.round(img.width / scale) : img.width;
+          c.height = scale > 1 ? Math.round(img.height / scale) : img.height;
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          state.attachedDataUrl = c.toDataURL("image/jpeg", 0.82);
+          $("previewImg").src = state.attachedDataUrl;
+          $("previewChip").style.display = "inline-flex";
+          toast("Photo attached.");
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
     }
 
-    function addMessage({ isUser, text, meta = "", hits = [], isErr = false }) {
-      $("chatPanel").style.display = "block";
-      const box = $("messages");
-      const div = document.createElement("div");
-      div.className = `msg ${isErr ? "err" : isUser ? "user" : "ai"}`;
-      const chips = hits.length
-        ? `<div class="chips">${hits.map((h) => `<span class="chip mono">${escapeHtml(String(h).split("/").pop())}</span>`).join("")}</div>`
-        : "";
-      div.innerHTML = `<div class="msg-head mono"><b>${isUser ? "OPERATOR" : "ULTRON"}</b><span>${escapeHtml(meta)}</span></div><div>${escapeHtml(text)}</div>${chips}`;
-      box.appendChild(div);
-      box.scrollTop = box.scrollHeight;
+    function clearImage() {
+      state.attachedDataUrl = null;
+      $("previewChip").style.display = "none";
+      $("previewImg").src = "";
     }
 
-    async function sendMessage(raw, fromVoice = false) {
-      const text = (raw || "").trim();
+    function addMsg({ isUser, text, meta = "", hits = [], img = null, isErr = false }) {
+      $("welcome").style.display = "none";
+      $("messages").style.display = "flex";
+      $("btnClearChat").style.display = "inline";
+      const isRtl = /[\u0600-\u06FF]/.test(text);
+      const wrap = document.createElement("div");
+      wrap.className = `msg ${isErr ? "err" : isUser ? "user" : "ai"}`;
+      const imgHtml = img ? `<img src="${img}" alt="Sent photo" />` : "";
+      const srcs = hits.length ? `<div class="sources">${hits.map((h) => `<span class="src-link">${escapeHtml(String(h).split("/").pop())}</span>`).join("")}</div>` : "";
+      wrap.innerHTML = `<div class="bubble" dir="${isRtl ? "rtl" : "ltr"}" style="text-align:${isRtl ? "right" : "left"}">${imgHtml}${escapeHtml(text)}</div>${srcs}${meta ? `<div class="meta mono">${escapeHtml(meta)}</div>` : ""}`;
+      const box = $("messages"); box.appendChild(wrap); box.scrollTop = box.scrollHeight;
+    }
+
+    async function send(raw, fromVoice = false) {
+      const imgUrl = !fromVoice ? state.attachedDataUrl : null;
+      const text = (raw || "").trim() || (imgUrl ? "Describe and analyze this image." : "");
       if (!text) return;
-      if (state.mode === "sleep") { showToast("SLEEP mode active — zero API calls."); return; }
-      if (state.busy) { showToast("Processing previous request..."); return; }
-      if (!state.apiKey) { showToast("Enter x-ultron-key in Settings first."); $("settingsModal").classList.add("open"); return; }
+      if (state.mode === "sleep") { toast("Sleep mode active."); return; }
+      if (state.busy) { toast("Still responding…"); return; }
+      if (!state.apiKey) { toast("Add x-ultron-key in Settings first."); $("settingsModal").classList.add("open"); return; }
 
-      if (!fromVoice) $("chatInput").value = "";
-      triggerShockwave();
-      playTone(720, 0.05);
-      state.busy = true;
-      updateCoreLabel();
-      addMessage({ isUser: true, text, meta: new Date().toTimeString().slice(0, 8) });
+      if (!fromVoice) { $("chatInput").value = ""; clearImage(); }
+      state.busy = true; playCue(620);
+      addMsg({ isUser: true, text, img: imgUrl });
+
+      const payload = { message: text, deep: false };
+      if (imgUrl) { payload.image_base64 = imgUrl.split(",")[1]; payload.image_mime = "image/jpeg"; }
 
       try {
-        const res = await apiFetch("/chat", { method: "POST", body: JSON.stringify({ message: text, deep: false }) });
-        state.online = true;
-        if (res.mode_switched && res.mode) {
-          state.mode = res.mode;
-          storage.set("ultron_mode", state.mode);
-          applyModeColors();
-        }
-        addMessage({
-          isUser: false,
-          text: res.reply || "",
-          meta: `${res.provider || "ai"} // ${res.total_ms || 0}ms`,
-          hits: Array.isArray(res.brain_hits) ? res.brain_hits : []
-        });
-        if (res.auto_saved_fact) { showToast(`Saved fact: ${res.auto_saved_fact}`); refreshMemory(); }
-        if (state.tts && state.mode !== "sleep") speakText(res.reply || "");
+        const res = await apiFetch("/chat", { method: "POST", body: JSON.stringify(payload) });
+        state.online = true; applyMode();
+        if (res.mode_switched && res.mode) { state.mode = res.mode; store.set("ultron_mode", state.mode); applyMode(); }
+        addMsg({ isUser: false, text: res.reply || "", meta: `${res.provider || "ai"} · ${res.total_ms || 0} ms`, hits: Array.isArray(res.brain_hits) ? res.brain_hits : [] });
+        if (res.auto_saved_fact) { toast(`Saved: ${res.auto_saved_fact}`); refreshMemory(); }
+        if (state.tts && state.mode !== "sleep") speak(res.reply || "");
       } catch (e) {
         if (!fromVoice && !$("chatInput").value) $("chatInput").value = text;
-        addMessage({ isUser: false, text: `Error: ${e.message}`, meta: "FAILED", isErr: true });
-      } finally {
-        state.busy = false;
-        updateCoreLabel();
-      }
+        addMsg({ isUser: false, text: `Error: ${e.message}`, isErr: true });
+      } finally { state.busy = false; }
     }
 
-    function speakText(text) {
+    function speak(text) {
       stopVoice();
       if (!("speechSynthesis" in window)) return;
-      const clean = text.replace(/[*_`#>]/g, " ").trim().slice(0, 900);
-      const utt = new SpeechSynthesisUtterance(clean);
-      utt.lang = "en-US";
-      utt.onstart = () => { state.speaking = true; state.amplitude = 0.65; updateCoreLabel(); };
-      utt.onend = () => { state.speaking = false; state.amplitude = 0; updateCoreLabel(); };
-      utt.onerror = () => { state.speaking = false; state.amplitude = 0; updateCoreLabel(); };
-      window.speechSynthesis.speak(utt);
+      const u = new SpeechSynthesisUtterance(text.replace(/[*_`#>]/g, " ").trim().slice(0, 900));
+      u.lang = /[\u0600-\u06FF]/.test(text) ? "ar-EG" : "en-US";
+      u.onstart = () => { state.speaking = true; $("voiceStatus").textContent = "Speaking…"; $("btnStopVoice").style.display = "inline"; };
+      u.onend = u.onerror = () => { state.speaking = false; $("voiceStatus").textContent = ""; $("btnStopVoice").style.display = "none"; };
+      window.speechSynthesis.speak(u);
     }
 
     function stopVoice() {
-      state.micRequest++;
-      try { state.recognition?.stop(); } catch {}
+      state.micReq++;
+      try { state.rec?.stop(); } catch {}
       try { window.speechSynthesis?.cancel(); } catch {}
-      state.listening = false; state.speaking = false; state.amplitude = 0;
-      $("btnMic").textContent = "MIC";
-      updateCoreLabel();
+      state.listening = false; state.speaking = false;
+      $("btnMic").classList.remove("live");
+      $("voiceStatus").textContent = "";
+      $("btnStopVoice").style.display = "none";
     }
 
     function toggleMic() {
       if (state.listening || state.speaking) { stopVoice(); return; }
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) { showToast("Speech recognition unavailable."); return; }
-      const reqId = ++state.micRequest;
-      const rec = new SR();
-      rec.lang = "en-US";
-      rec.interimResults = false;
-      rec.onstart = () => {
-        if (reqId !== state.micRequest) { rec.stop(); return; }
-        state.listening = true; state.amplitude = 0.55; $("btnMic").textContent = "LIVE"; updateCoreLabel();
-      };
-      rec.onresult = (e) => {
-        if (reqId !== state.micRequest) return;
-        const transcript = e.results?.[0]?.[0]?.transcript || "";
-        state.listening = false; state.amplitude = 0; $("btnMic").textContent = "MIC"; updateCoreLabel();
-        if (transcript) sendMessage(transcript, true);
-      };
-      rec.onerror = () => {
-        if (reqId !== state.micRequest) return;
-        state.listening = false; state.amplitude = 0; $("btnMic").textContent = "MIC"; updateCoreLabel();
-      };
-      rec.onend = () => {
-        if (reqId !== state.micRequest) return;
-        state.listening = false; state.amplitude = 0; $("btnMic").textContent = "MIC"; updateCoreLabel();
-      };
-      state.recognition = rec;
-      rec.start();
+      if (!SR) { toast("Voice recognition unavailable."); return; }
+      const id = ++state.micReq;
+      const rec = new SR(); rec.lang = "en-US";
+      rec.onstart = () => { if (id !== state.micReq) return rec.stop(); state.listening = true; $("btnMic").classList.add("live"); $("voiceStatus").textContent = "Listening…"; $("btnStopVoice").style.display = "inline"; };
+      rec.onresult = (e) => { if (id !== state.micReq) return; const t = e.results?.[0]?.[0]?.transcript || ""; stopVoice(); if (t) send(t, true); };
+      rec.onerror = rec.onend = () => { if (id === state.micReq) stopVoice(); };
+      state.rec = rec; rec.start();
     }
 
-    // ---------- Three.js 4K Volumetric Holographic Core ----------
-    let scene, camera, renderer, coreGroup, ring1, ring2, ring3, cage, shockwaveMesh;
-    let shockT = 99, targetYaw = 0, targetPitch = 0, dragging = false, lastX = 0, lastY = 0;
-    let matPoints, matLine, matAccent;
-
-    function triggerShockwave() { shockT = 0; }
-
-    function init3D() {
-      const canvas = $("glCanvas");
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(window.innerWidth, window.innerHeight);
-
-      scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
-      camera.position.set(0, 0, 5.2);
-
-      coreGroup = new THREE.Group();
-      scene.add(coreGroup);
-
-      // 1,800-node Fibonacci Neural Sphere
-      const count = 1800;
-      const pos = new Float32Array(count * 3);
-      const golden = Math.PI * (3 - Math.sqrt(5));
-      for (let i = 0; i < count; i++) {
-        const y = 1 - (i / (count - 1)) * 2;
-        const r = Math.sqrt(Math.max(0, 1 - y * y));
-        const theta = golden * i;
-        const layer = (i % 9 === 0) ? 1.18 : (i % 7 === 0 ? 0.78 : 1.0);
-        pos[i * 3] = Math.cos(theta) * r * 1.12 * layer;
-        pos[i * 3 + 1] = y * 1.12 * layer;
-        pos[i * 3 + 2] = Math.sin(theta) * r * 1.12 * layer;
-      }
-      const pGeo = new THREE.BufferGeometry();
-      pGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-      matPoints = new THREE.PointsMaterial({ color: 0x38bdf8, size: 0.032, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending });
-      coreGroup.add(new THREE.Points(pGeo, matPoints));
-
-      // Inner Wireframe Plasma Cage
-      matAccent = new THREE.MeshBasicMaterial({ color: 0xef4444, wireframe: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending });
-      cage = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 1), matAccent);
-      coreGroup.add(cage);
-
-      // 3 Counter-Rotating Gyroscope Rings
-      matLine = new THREE.MeshBasicMaterial({ color: 0x38bdf8, wireframe: true, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending });
-      ring1 = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.014, 8, 96), matLine);
-      ring2 = new THREE.Mesh(new THREE.TorusGeometry(1.66, 0.012, 8, 96), matAccent);
-      ring3 = new THREE.Mesh(new THREE.TorusGeometry(1.92, 0.008, 6, 96), matLine);
-      ring1.rotation.x = 0.45;
-      ring2.rotation.x = 1.15; ring2.rotation.y = 0.5;
-      ring3.rotation.x = -0.6;
-      coreGroup.add(ring1, ring2, ring3);
-
-      // Shockwave Ring
-      shockwaveMesh = new THREE.Mesh(
-        new THREE.TorusGeometry(1.0, 0.018, 8, 72),
-        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending })
-      );
-      scene.add(shockwaveMesh);
-
-      canvas.addEventListener("pointerdown", (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
-      window.addEventListener("pointermove", (e) => {
-        if (!dragging) return;
-        targetYaw += (e.clientX - lastX) * 0.006;
-        targetPitch = Math.max(-0.8, Math.min(0.8, targetPitch + (e.clientY - lastY) * 0.005));
-        lastX = e.clientX; lastY = e.clientY;
-      });
-      window.addEventListener("pointerup", (e) => {
-        if (dragging && Math.hypot(e.clientX - lastX, e.clientY - lastY) < 4) {
-          triggerShockwave();
-          playTone(580, 0.05);
-        }
-        dragging = false;
-      });
-      window.addEventListener("resize", () => {
-        camera.aspect = window.innerWidth / window.innerHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
-      });
-
-      let lastFrame = 0;
-      function animate(ts) {
-        requestAnimationFrame(animate);
-        if (state.powerSave && ts - lastFrame < 66) return;
-        lastFrame = ts;
-
-        const speed = state.mode === "sleep" ? 0.15 : state.busy ? 2.6 : state.listening ? 1.7 : state.speaking ? 1.9 : 0.85;
-        const t = ts * 0.001;
-        const primaryHex = state.mode === "jarvis" ? 0x22d3ee : state.mode === "sleep" ? 0xf59e0b : 0x38bdf8;
-        const accentHex = state.mode === "jarvis" ? 0xfbbf24 : state.mode === "sleep" ? 0x92400e : 0xef4444;
-        matPoints.color.setHex(primaryHex);
-        matLine.color.setHex(primaryHex);
-        matAccent.color.setHex(accentHex);
-
-        targetYaw *= 0.96; targetPitch *= 0.96;
-        coreGroup.rotation.y += 0.004 * speed + (targetYaw - coreGroup.rotation.y * 0.04) * 0.02;
-        coreGroup.rotation.x += (targetPitch - coreGroup.rotation.x) * 0.05;
-        const breathe = 1 + Math.sin(t * 2.1) * 0.03 + state.amplitude * 0.15;
-        coreGroup.scale.setScalar(breathe);
-
-        cage.rotation.x += 0.012 * speed;
-        cage.rotation.y -= 0.015 * speed;
-        ring1.rotation.z += 0.008 * speed;
-        ring2.rotation.y += 0.01 * speed;
-        ring3.rotation.z -= 0.006 * speed;
-
-        if (shockT < 1.2) {
-          shockT += 0.028;
-          const p = Math.min(1, shockT / 1.2);
-          shockwaveMesh.scale.setScalar(0.5 + p * 2.8);
-          shockwaveMesh.material.color.setHex(primaryHex);
-          shockwaveMesh.material.opacity = (1 - p) * (1 - p) * 0.75;
-        } else {
-          shockwaveMesh.material.opacity = 0;
-        }
-        renderer.render(scene, camera);
-      }
-      requestAnimationFrame(animate);
+    function openConfirm(title, msg, fn) {
+      $("confirmTitle").textContent = title; $("confirmMsg").textContent = msg;
+      state.pendingConfirm = fn; $("confirmModal").classList.add("open");
     }
 
-    // 3-layer Audio Visualizer
-    function initViz() {
-      const c = $("vizCanvas");
-      const ctx = c.getContext("2d");
-      function draw(ts) {
-        requestAnimationFrame(draw);
-        c.width = c.clientWidth; c.height = c.clientHeight;
-        ctx.clearRect(0, 0, c.width, c.height);
-        const active = state.listening || state.speaking || state.busy;
-        const energy = active ? Math.max(0.35, state.amplitude) : 0.08;
-        const bars = 42;
-        const gap = 3;
-        const bw = (c.width - gap * (bars - 1)) / bars;
-        const mid = c.height / 2;
-        const primary = getComputedStyle(document.documentElement).getPropertyValue("--primary").trim() || "#38bdf8";
-        for (let i = 0; i < bars; i++) {
-          const env = Math.sin((i / bars) * Math.PI);
-          const wave = Math.abs(Math.sin(ts * 0.005 + i * 0.45));
-          const h = Math.max(2, c.height * (0.1 + env * wave * energy * 0.85));
-          ctx.fillStyle = primary;
-          ctx.globalAlpha = active ? 0.82 : 0.25;
-          ctx.fillRect(i * (bw + gap), mid - h / 2, bw, h);
-        }
-        ctx.globalAlpha = 1;
-      }
-      requestAnimationFrame(draw);
+    function closeCam() {
+      if (state.camStream) { state.camStream.getTracks().forEach((t) => t.stop()); state.camStream = null; }
+      $("camVideo").srcObject = null; $("camModal").classList.remove("open");
     }
 
-    // Wire UI Events
-    function wireEvents() {
+    function wire() {
       $("btnMin").onclick = () => desktop?.minimize();
       $("btnMax").onclick = () => desktop?.maximize();
       $("btnClose").onclick = () => desktop?.close();
-      $("btnPin").onclick = async () => {
-        if (!desktop) return;
-        const pinned = await desktop.togglePin();
-        $("btnPin").classList.toggle("active", pinned);
-        showToast(pinned ? "Pinned always on top." : "Unpinned.");
-      };
       $("btnFull").onclick = () => desktop?.toggleFullscreen();
+      $("btnPin").onclick = async () => { const p = await desktop?.togglePin(); $("btnPin").classList.toggle("active", !!p); };
 
-      $("btnSend").onclick = () => sendMessage($("chatInput").value);
-      $("chatInput").addEventListener("keydown", (e) => { if (e.key === "Enter") sendMessage($("chatInput").value); });
+      $("btnSend").onclick = () => send($("chatInput").value);
+      $("chatInput").addEventListener("keydown", (e) => { if (e.key === "Enter") send($("chatInput").value); });
       $("btnMic").onclick = toggleMic;
       $("btnStopVoice").onclick = stopVoice;
 
-      document.querySelectorAll("[data-quick]").forEach((b) => {
-        b.onclick = () => sendMessage(b.dataset.quick);
-      });
-      document.querySelectorAll("[data-mode]").forEach((b) => {
-        b.onclick = async () => {
-          state.mode = b.dataset.mode;
-          storage.set("ultron_mode", state.mode);
-          applyModeColors(); triggerShockwave(); playTone(620, 0.06);
-          if (state.mode === "sleep") stopVoice();
-          if (state.apiKey && state.mode !== "sleep") apiFetch("/mode", { method: "POST", body: JSON.stringify({ mode: state.mode }) }).catch(() => {});
-          showToast(`Mode switched to ${state.mode.toUpperCase()}.`);
-        };
+      $("btnUpload").onclick = () => $("fileInput").click();
+      $("pillPhoto").onclick = () => $("fileInput").click();
+      $("fileInput").onchange = (e) => { if (e.target.files?.[0]) attachImageFile(e.target.files[0]); e.target.value = ""; };
+      $("btnRemoveImg").onclick = clearImage;
+
+      window.addEventListener("paste", (e) => {
+        for (const it of (e.clipboardData?.items || [])) { if (it.type.startsWith("image/")) { attachImageFile(it.getAsFile()); break; } }
       });
 
-      $("btnRefreshBrain").onclick = () => refreshBrain(true);
+      const dz = $("dropZone");
+      dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag-over"); });
+      dz.addEventListener("dragleave", () => dz.classList.remove("drag-over"));
+      dz.addEventListener("drop", (e) => { e.preventDefault(); dz.classList.remove("drag-over"); if (e.dataTransfer.files?.[0]) attachImageFile(e.dataTransfer.files[0]); });
+
+      $("btnCam").onclick = async () => {
+        try { state.camStream = await navigator.mediaDevices.getUserMedia({ video: true }); $("camVideo").srcObject = state.camStream; $("camModal").classList.add("open"); }
+        catch { toast("Camera unavailable."); }
+      };
+      $("btnCloseCam").onclick = $("btnCancelCam").onclick = closeCam;
+      $("btnSnap").onclick = () => {
+        const v = $("camVideo"), c = document.createElement("canvas");
+        c.width = v.videoWidth || 640; c.height = v.videoHeight || 480;
+        c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+        state.attachedDataUrl = c.toDataURL("image/jpeg", 0.82);
+        $("previewImg").src = state.attachedDataUrl; $("previewChip").style.display = "inline-flex";
+        closeCam(); toast("Photo captured.");
+      };
+
+      document.querySelectorAll("[data-quick]").forEach((b) => b.onclick = () => send(b.dataset.quick));
+      document.querySelectorAll("[data-mode]").forEach((b) => b.onclick = () => {
+        state.mode = b.dataset.mode; store.set("ultron_mode", state.mode); applyMode();
+        if (state.mode === "sleep") stopVoice();
+        if (state.apiKey && state.mode !== "sleep") apiFetch("/mode", { method: "POST", body: JSON.stringify({ mode: state.mode }) }).catch(() => {});
+      });
+
       $("btnSyncBrain").onclick = syncBrain;
       $("btnRefreshWx").onclick = refreshWeather;
       $("btnRefreshPrayer").onclick = refreshPrayer;
 
-      $("btnAddMem").onclick = async () => {
-        const val = $("memInput").value.trim();
-        if (!val || !state.apiKey) return;
-        try {
-          await apiFetch("/memory", { method: "POST", body: JSON.stringify({ fact: val }) });
-          $("memInput").value = ""; refreshMemory(); showToast("Fact saved.");
-        } catch (e) { showToast(e.message); }
-      };
-      $("btnClearMem").onclick = () => openConfirm("Wipe KV Memory?", "Permanently delete all saved facts from ULTRON KV memory?", async () => {
-        try { await apiFetch("/memory?all=true", { method: "DELETE" }); refreshMemory(); showToast("Memory cleared."); } catch (e) { showToast(e.message); }
+      $("memInput").addEventListener("keydown", async (e) => {
+        if (e.key !== "Enter") return;
+        const v = $("memInput").value.trim(); if (!v || !state.apiKey) return;
+        try { await apiFetch("/memory", { method: "POST", body: JSON.stringify({ fact: v }) }); $("memInput").value = ""; refreshMemory(); toast("Saved."); } catch (err) { toast(err.message); }
       });
-      $("btnClearChat").onclick = () => openConfirm("Clear Conversation?", "Remove all messages from this window?", () => {
-        $("messages").innerHTML = ""; $("chatPanel").style.display = "none"; showToast("Conversation cleared.");
+      $("btnClearMem").onclick = () => openConfirm("Clear memory?", "Delete all saved facts from KV?", async () => {
+        try { await apiFetch("/memory?all=true", { method: "DELETE" }); refreshMemory(); toast("Memory cleared."); } catch (err) { toast(err.message); }
+      });
+      $("btnClearChat").onclick = () => openConfirm("Clear conversation?", "Remove all messages from this window?", () => {
+        $("messages").innerHTML = ""; $("messages").style.display = "none"; $("welcome").style.display = "flex"; $("btnClearChat").style.display = "none";
       });
       $("btnConfirmCancel").onclick = () => { $("confirmModal").classList.remove("open"); state.pendingConfirm = null; };
-      $("btnConfirmOk").onclick = () => { $("confirmModal").classList.remove("open"); if (state.pendingConfirm) state.pendingConfirm(); state.pendingConfirm = null; };
+      $("btnConfirmOk").onclick = () => { $("confirmModal").classList.remove("open"); state.pendingConfirm?.(); state.pendingConfirm = null; };
 
-      // Pomodoro
       $("btnPomoToggle").onclick = () => {
-        state.pomoRunning = !state.pomoRunning;
-        $("btnPomoToggle").textContent = state.pomoRunning ? "PAUSE" : "START";
-        $("pomoLabel").textContent = state.pomoRunning ? "RUNNING" : "PAUSED";
+        state.pomoRun = !state.pomoRun;
+        $("btnPomoToggle").textContent = state.pomoRun ? "Pause" : "Start";
+        $("pomoTime").classList.toggle("running", state.pomoRun);
       };
       $("btnPomoReset").onclick = () => {
-        state.pomoRunning = false; state.pomoSec = 25 * 60;
-        $("pomoTime").textContent = "25:00"; $("btnPomoToggle").textContent = "START"; $("pomoLabel").textContent = "READY";
+        state.pomoRun = false; state.pomoSec = 25 * 60;
+        $("pomoTime").textContent = "25:00"; $("btnPomoToggle").textContent = "Start";
+        $("pomoTime").classList.remove("running");
       };
 
-      // Quran Radio
       $("btnRadio").onclick = () => {
-        if (state.radioAudio) {
-          state.radioAudio.pause(); state.radioAudio = null;
-          $("btnRadio").textContent = "PLAY LIVE STREAM"; $("radioState").textContent = "IDLE";
-          return;
-        }
-        state.radioAudio = new Audio(QURAN_URL);
-        state.radioAudio.play().then(() => {
-          $("btnRadio").textContent = "STOP STREAM"; $("radioState").textContent = "LIVE";
-        }).catch(() => {
-          state.radioAudio = null; $("radioState").textContent = "ERROR"; showToast("Stream unavailable.");
-        });
+        if (state.radio) { state.radio.pause(); state.radio = null; $("btnRadio").textContent = "▶ Play live stream"; $("radioState").textContent = "Idle"; return; }
+        state.radio = new Audio(QURAN_URL);
+        state.radio.play().then(() => { $("btnRadio").textContent = "■ Stop stream"; $("radioState").textContent = "Live"; }).catch(() => { state.radio = null; $("radioState").textContent = "Error"; toast("Stream unavailable."); });
       };
 
-      // Settings modal
       $("btnSettings").onclick = () => {
-        $("setUrl").value = state.baseUrl;
-        $("setKey").value = state.apiKey;
-        $("setCity").value = state.city;
-        $("setTts").checked = state.tts;
-        $("setSfx").checked = state.sfx;
-        $("setPower").checked = state.powerSave;
+        $("setUrl").value = state.baseUrl; $("setKey").value = state.apiKey; $("setCity").value = state.city;
+        $("setTts").checked = state.tts; $("setSfx").checked = state.sfx;
         $("settingsModal").classList.add("open");
       };
       $("btnCloseSettings").onclick = () => $("settingsModal").classList.remove("open");
       $("btnSaveSettings").onclick = async () => {
         state.baseUrl = $("setUrl").value.trim().replace(/\/+$/, "") || DEFAULT_URL;
-        state.apiKey = $("setKey").value.trim();
-        state.city = $("setCity").value.trim() || "Suez";
-        state.tts = $("setTts").checked;
-        state.sfx = $("setSfx").checked;
-        state.powerSave = $("setPower").checked;
-        storage.set("ultron_base_url", state.baseUrl);
-        storage.set("ultron_api_key", state.apiKey);
-        storage.set("ultron_city", state.city);
-        storage.set("ultron_tts", String(state.tts));
-        storage.set("ultron_sfx", String(state.sfx));
-        storage.set("ultron_power", String(state.powerSave));
-        $("settingsModal").classList.remove("open");
-        showToast("Configuration saved.");
-        await checkHealth();
-        refreshWeather(); refreshBrain(); refreshMemory(); refreshPrayer();
+        state.apiKey = $("setKey").value.trim(); state.city = $("setCity").value.trim() || "Suez";
+        state.tts = $("setTts").checked; state.sfx = $("setSfx").checked;
+        store.set("ultron_base_url", state.baseUrl); store.set("ultron_api_key", state.apiKey);
+        store.set("ultron_city", state.city); store.set("ultron_tts", String(state.tts)); store.set("ultron_sfx", String(state.sfx));
+        $("settingsModal").classList.remove("open"); toast("Settings saved.");
+        await checkHealth(); refreshWeather(); refreshBrain(); refreshMemory(); refreshPrayer();
       };
     }
 
-    // Loops
     setInterval(() => {
-      $("clockText").textContent = new Date().toTimeString().slice(0, 8);
-      if (state.pomoRunning && state.pomoSec > 0) {
+      $("clockText").textContent = new Date().toTimeString().slice(0, 5);
+      if (state.pomoRun && state.pomoSec > 0) {
         state.pomoSec--;
-        const m = String(Math.floor(state.pomoSec / 60)).padStart(2, "0");
-        const s = String(state.pomoSec % 60).padStart(2, "0");
-        $("pomoTime").textContent = `${m}:${s}`;
-        if (state.pomoSec === 0) { state.pomoRunning = false; playTone(880, 0.25); showToast("Focus session complete."); }
+        $("pomoTime").textContent = `${String(Math.floor(state.pomoSec / 60)).padStart(2, "0")}:${String(state.pomoSec % 60).padStart(2, "0")}`;
+        if (state.pomoSec === 0) { state.pomoRun = false; $("pomoTime").classList.remove("running"); playCue(880); toast("Focus session complete."); }
       }
     }, 1000);
 
     setInterval(async () => {
-      if (!desktop) return;
-      const stats = await desktop.getSystemStats().catch(() => null);
-      if (stats) {
-        $("cpuPct").textContent = `${stats.cpuPct}%`;
-        $("ramPct").textContent = `${stats.ramPct}%`;
-      }
+      const s = await desktop?.getSystemStats().catch(() => null);
+      if (s) { $("cpuPct").textContent = `${s.cpuPct}%`; $("ramPct").textContent = `${s.ramPct}%`; }
     }, 2000);
 
-    // Boot
-    (async () => {
-      init3D();
-      initViz();
-      wireEvents();
-      applyModeColors();
-      $("bootFill").style.width = "45%";
-      $("bootText").textContent = "HANDSHAKING WITH ULTRON BRAIN...";
-      await checkHealth();
-      $("bootFill").style.width = "80%";
-      $("bootText").textContent = "LOADING TELEMETRY & MEMORY...";
-      refreshWeather();
-      if (state.apiKey) { refreshBrain(); refreshMemory(); refreshPrayer(); }
-      $("bootFill").style.width = "100%";
-      $("bootText").textContent = "ALL SYSTEMS NOMINAL";
-      setTimeout(() => $("boot").classList.add("hidden"), 450);
-    })();
+    wire(); applyMode(); checkHealth(); refreshWeather();
+    if (state.apiKey) { refreshBrain(); refreshMemory(); refreshPrayer(); }
   </script>
 </body>
 </html>
